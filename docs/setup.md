@@ -31,7 +31,12 @@ The launchers write local secrets and configuration only to ignored paths:
 - `.env` — local configuration and bot token
 - `secrets/` — generated database passwords, runtime/migration URLs, JWT keys and 14-day TLS
   certificates
+- `bot-data/` — non-sensitive bot preferences (`settings.json`, storing each chat's language:
+  English default or Persian)
 - Docker named volume `database` — local PostgreSQL data
+
+The bot UI is bilingual (English default, Persian). On the first `/start` the user chooses a
+language; it can be changed later from the **Settings** button or `/settings` / `/language`.
 
 They also print the local demo admin/bot credentials so you can use Swagger or API calls.
 
@@ -50,7 +55,8 @@ Use `.env.example` as the template and set at least `TELEGRAM_BOT_TOKEN`,
 cp .env.example .env
 # Edit .env first, then:
 docker build -t omnibook-engine:local ./engine
-mkdir -p secrets
+mkdir -p secrets bot-data
+chmod 1777 bot-data
 docker run --rm --user "$(id -u):$(id -g)" -v "$PWD/secrets:/secrets" omnibook-engine:local \
   omnibook create-dev-secrets /secrets --env-secret-dir /secrets
 
@@ -79,6 +85,7 @@ All local variables are documented with placeholders in `.env.example`. The main
 | `OMNIBOOK_BOT_TENANT_ID` | Tenant the bot logs into. |
 | `OMNIBOOK_SECRET_FILES` | Directory with file-backed database/JWT/TLS secrets (default `./secrets`). |
 | `OMNIBOOK_ENABLE_DOCS` | Enables Swagger UI at `https://localhost:8443/docs`; keep `0` outside local demos. |
+| `BOT_SETTINGS_FILE` | Compose sets `/var/lib/omnibook-bot/settings.json` (inside `./bot-data`) for per-chat language preferences. |
 
 Engine-specific settings, deployment guidance and hardening are documented in the main repository:
 [Deployment](https://github.com/AryanGh-imp/OmniBook-Engine/blob/main/docs/deployment.md) and
@@ -95,9 +102,9 @@ docker compose -f compose.yaml -f telegram-bot.compose.yaml logs -f api
 # Stop without deleting data (same as Stop-Bot.cmd / ./stop-bot.sh)
 docker compose -f compose.yaml -f telegram-bot.compose.yaml stop
 
-# Full reset: deletes the local database volume, generated secrets and .env
+# Full reset: deletes the local database volume, generated secrets, preferences and .env
 docker compose -f compose.yaml -f telegram-bot.compose.yaml down -v
-rm -rf secrets .env
+rm -rf secrets bot-data .env
 ```
 
 The bot logs only timestamps, event types and error classes/status codes; it does not log message

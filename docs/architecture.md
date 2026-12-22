@@ -24,6 +24,15 @@ Each private chat is bound to a customer with the deterministic membership code
 number, so one chat cannot read or cancel another customer's bookings. Booking wizard state and
 rate limits are kept in memory.
 
+## Language and settings
+
+The bot is bilingual: English is the default language and Persian (فارسی) is also supported. On the
+first `/start`, the bot asks the user to choose a language and shows every screen, menu, status and
+error message in that language. Users can change the language at any time from the **Settings**
+button in the main menu or with `/settings` (or `/language`). The non-sensitive preference
+(`chat_id` → `en`/`fa`) is saved to `bot-data/settings.json`; if that file is unavailable, the
+choice is kept in memory only.
+
 ## Engine architecture and API
 
 OmniBook Engine is maintained in a separate repository. See the main repository for architecture,

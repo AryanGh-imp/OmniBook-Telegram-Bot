@@ -57,8 +57,10 @@ This sample is a demonstration, not a production deployment. Before using the pa
   never treat an unverified phone number as an identity assertion.
 - Keep bot-side, API and proxy rate limits; add abuse monitoring and per-user booking quotas.
 - Log structured error categories and request IDs without tokens, phone numbers or message contents.
-- Move wizard state and rate-limit counters to a shared TTL store (for example Redis) for
-  multi-instance or crash-resilient deployments.
+- Move wizard state, rate-limit counters and per-chat language preferences to a shared TTL store
+  (for example Redis) for multi-instance or crash-resilient deployments. The sample bot supports an
+  English (default) and Persian UI; the first `/start` asks for a language and `/settings` changes
+  it later, persisted locally in `bot-data/settings.json`.
 - Set `OMNIBOOK_ENABLE_DOCS=0`, replace self-signed certificates, and disable the seed and
   development secret generator.
 - Keep the bot account least-privileged (`RECEPTIONIST`, not admin/owner).

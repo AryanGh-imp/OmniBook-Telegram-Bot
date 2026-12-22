@@ -154,6 +154,12 @@ $values["TELEGRAM_BOT_TOKEN"] = $token
 Write-DotEnv -Path $EnvPath -Values $values
 Write-Host "Configuration saved to .env"
 
+# Writable directory for the bot's non-sensitive language preferences.
+$BotDataDir = Join-Path $Root "bot-data"
+if (-not (Test-Path -LiteralPath $BotDataDir)) {
+    New-Item -ItemType Directory -Path $BotDataDir | Out-Null
+}
+
 # 4. Build local Engine image from engine/ (no Docker Hub publication needed)
 Write-Host "Building local OmniBook Engine image from engine/ source..." -ForegroundColor Cyan
 $previousPreference = $ErrorActionPreference

@@ -34,7 +34,11 @@ migrations, API, proxy, demo seed and bot, then prints the local credentials. Op
 with your bot and send `/start`. Stop with `Stop-Bot.cmd` or `./stop-bot.sh`. More detail is in
 [`docs/setup.md`](docs/setup.md).
 
-Bot commands: `/start`, `/services`, `/book`, `/my`, `/cancel`, `/history <appointment-id>`.
+The bot UI is **bilingual (English by default, Persian)**. On the first `/start` it asks the user to
+choose a language; the choice can be changed later from **Settings** or `/settings`.
+
+Bot commands: `/start`, `/services`, `/book`, `/my`, `/cancel`, `/history <appointment-id>`,
+`/settings`.
 
 ## Docs
 

@@ -41,8 +41,11 @@ Compose files). OmniBook Engine has its own security model in the main repositor
 ### Conversation state and credentials
 
 - In-memory booking state is bounded (`MAX_CHAT_STATE`), expires after 30 minutes of inactivity and
-  is not written to local files. Customer lookup works after restart because it is recovered from
-  Engine by membership code.
+  is not persisted. Customer lookup works after restart because it is recovered from Engine by
+  membership code.
+- The only local bot file is `bot-data/settings.json`, which stores non-sensitive language
+  preferences (`chat_id` → `en`/`fa`). It contains no tokens, phone numbers or customer mapping;
+  the folder is ignored by `.gitignore` and the UI defaults to English.
 - `.env`, `secrets/`, `bot-data/`, keys, certificates, dumps and caches are ignored by `.gitignore`
   and are not part of the repository.
 - Compose runs the bot with a read-only root filesystem, dropped capabilities,

@@ -34,7 +34,11 @@ chmod +x start-bot.sh stop-bot.sh
 گفتگوی خصوصی با ربات را باز کنید و `/start` بفرستید. توقف با `Stop-Bot.cmd` یا `./stop-bot.sh`.
 جزئیات بیشتر در [`docs/setup.md`](docs/setup.md) آمده است.
 
-دستورات ربات: `/start`، `/services`، `/book`، `/my`، `/cancel`، `/history <appointment-id>`.
+رابط ربات **دوزبانه (پیش‌فرض انگلیسی، و فارسی)** است. در اولین `/start` زبان از کاربر پرسیده
+می‌شود و بعداً از طریق **تنظیمات** یا `/settings` قابل تغییر است.
+
+دستورات ربات: `/start`، `/services`، `/book`، `/my`، `/cancel`، `/history <appointment-id>`،
+`/settings`.
 
 ## مستندات
 

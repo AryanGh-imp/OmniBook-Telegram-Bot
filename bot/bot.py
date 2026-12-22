@@ -22,27 +22,361 @@ from collections import deque
 from datetime import date, datetime, timezone
 from zoneinfo import ZoneInfo
 
-STATUS_LABELS = {
-    "PENDING": "در انتظار تأیید",
-    "CONFIRMED": "تأیید شده",
-    "COMPLETED": "انجام شده",
-    "NO_SHOW": "حاضر نشده",
-    "CANCELLED_BY_CUSTOMER": "لغو شده توسط مشتری",
-    "CANCELLED_BY_PROVIDER": "لغو شده توسط ارائه‌دهنده",
+DEFAULT_LANGUAGE = "en"
+SUPPORTED_LANGUAGES = ("en", "fa")
+LANGUAGE_NAMES = {"en": "English", "fa": "فارسی"}
+MAX_CHAT_LANGUAGES = 5000
+
+ERROR_KEYS = {
+    "Time is unavailable": "err_time_unavailable",
+    "Active booking limit reached": "err_active_booking_limit",
+    "New booking cannot start in the past": "err_past_time",
+    "Booking target is inactive": "err_target_inactive",
+    "Invalid status transition": "err_invalid_transition",
+    "Cancellation deadline passed": "err_cancellation_deadline",
+    "Time zone-aware start time required": "err_invalid_time",
 }
 
-ERROR_LABELS = {
-    "Time is unavailable": "این زمان دیگر آزاد نیست؛ لطفاً زمان یا روز دیگری انتخاب کنید.",
-    "Active booking limit reached": (
-        "حداکثر تعداد نوبت‌های فعال برای این مشتری تکمیل شده است؛ "
-        "ابتدا یکی از نوبت‌ها را لغو کنید."
-    ),
-    "New booking cannot start in the past": "زمان انتخاب‌شده در گذشته است.",
-    "Booking target is inactive": "این سرویس یا تقویم رزرو غیرفعال است.",
-    "Invalid status transition": "این تغییر وضعیت برای نوبت مجاز نیست.",
-    "Cancellation deadline passed": "مهلت لغو این نوبت گذشته است.",
-    "Time zone-aware start time required": "زمان ارسال‌شده معتبر نیست.",
+TEXTS: dict[str, dict[str, str]] = {
+    "en": {
+        "private_only": (
+            "This bot only works in private chats. Please open a private chat with the bot."
+        ),
+        "not_allowed": "You are not allowed to use this bot.",
+        "rate_limited": "Too many requests; please try again in a moment.",
+        "unexpected_error": "An unexpected error occurred; please try again.",
+        "invalid_request": "Invalid request. Use /start.",
+        "stale_button": "This button is no longer valid. Use /start.",
+        "unknown_command": (
+            "I didn't understand that command. Choose an option from the menu below "
+            "or send /help."
+        ),
+        "use_buttons": "Please use the buttons from the previous message.",
+        "err_network": "Could not reach the OmniBook service; please try again shortly.",
+        "err_auth": (
+            "The bot could not access the OmniBook service. "
+            "Check the service account settings."
+        ),
+        "err_generic": "Operation failed: {message}",
+        "err_time_unavailable": (
+            "This time is no longer available; please choose another time or day."
+        ),
+        "err_active_booking_limit": (
+            "The maximum number of active bookings for this customer has been reached; "
+            "cancel one first."
+        ),
+        "err_past_time": "The selected time is in the past.",
+        "err_target_inactive": "This service or booking calendar is inactive.",
+        "err_invalid_transition": "This status change is not allowed for this booking.",
+        "err_cancellation_deadline": "The cancellation deadline for this booking has passed.",
+        "err_invalid_time": "The submitted time is not valid.",
+        "status_PENDING": "Pending confirmation",
+        "status_CONFIRMED": "Confirmed",
+        "status_COMPLETED": "Completed",
+        "status_NO_SHOW": "No-show",
+        "status_CANCELLED_BY_CUSTOMER": "Cancelled by customer",
+        "status_CANCELLED_BY_PROVIDER": "Cancelled by provider",
+        "menu_services": "📋 Services",
+        "menu_book": "📝 Book appointment",
+        "menu_my": "🗓 My appointments",
+        "menu_cancel": "❌ Cancel appointment",
+        "menu_settings": "⚙️ Settings",
+        "menu_help": "ℹ️ Help",
+        "menu_back": "⬅️ Back",
+        "choose_language": "🌐 Please choose your language:\nلطفاً زبان خود را انتخاب کنید:",
+        "language_en": "🇬🇧 English",
+        "language_fa": "🇮🇷 فارسی",
+        "welcome": (
+            "<b>Welcome to the OmniBook booking bot 👋</b>\n\n"
+            "Use the menu below to browse services, book an appointment, view your "
+            "appointments or cancel an active booking."
+        ),
+        "settings_title": (
+            "⚙️ <b>Settings</b>\nCurrent language: <b>{language}</b>\n\n"
+            "Choose your language:"
+        ),
+        "services_title": "<b>Bookable services</b>",
+        "no_services_show": (
+            "No active services are configured for booking yet. Run the demo seed first."
+        ),
+        "no_services_book": "No active service was found for booking. Run the demo seed first.",
+        "duration": "{minutes} min",
+        "services_hint": "Choose a service to start booking or send /book.",
+        "book_choose_service": "<b>Which service would you like to book?</b>",
+        "my_no_customer": (
+            "No customer is linked to this chat yet. Book an appointment with /book."
+        ),
+        "my_empty": "You have no bookings yet. Start with /book.",
+        "my_title": "<b>🗓 Your appointments</b>",
+        "service_number": "Service #{id}",
+        "my_item": (
+            "• <b>#{id} — {title}</b>\n"
+            "  Time: {time}\n"
+            "  Status: {status}\n"
+            "  Amount: {amount}\n"
+            "  Tracking code: <code>{tracking_code}</code>\n"
+            "  History: /history {id}"
+        ),
+        "my_cancel_hint": "Use /cancel to cancel an appointment.",
+        "cancel_no_customer": (
+            "No active booking was found for this chat. Book one with /book first."
+        ),
+        "cancel_empty": "There is no active booking to cancel.",
+        "cancel_title": "<b>Which appointment would you like to cancel?</b>",
+        "cancel_item": "• #{id} — {title} — {time} — {status}",
+        "cancel_button": "Cancel #{id} ({time})",
+        "default_service": "Service",
+        "cancel_not_owned": "This appointment does not belong to this chat.",
+        "cancel_not_allowed": (
+            "This appointment is in status “{status}” and cannot be cancelled."
+        ),
+        "cancel_success": (
+            "<b>✅ Appointment #{id} cancelled.</b>\n"
+            "New status: {status}\n"
+            "Tracking code: <code>{tracking_code}</code>\n"
+            "History: /history {id}"
+        ),
+        "history_not_owned": "The history of this appointment cannot be shown for this chat.",
+        "history_empty": "No history has been recorded for this appointment.",
+        "history_title": "<b>📜 History of appointment #{id}</b>",
+        "history_event": "• Step {sequence} — {time} — {transition}",
+        "history_reason": " — Reason: {reason}",
+        "history_usage": "Send the appointment number as /history 12.",
+        "booking_inactive": "This service is no longer active. Please use /services again.",
+        "booking_service_summary": (
+            "Selected service: <b>{title}</b>\n"
+            "Duration: {duration} — Price: {price}\n\n"
+            "Enter the date as <code>YYYY-MM-DD</code>; for example <code>{tomorrow}</code>.\n"
+            "Press /start to cancel."
+        ),
+        "slot_expired": "The selected time has expired; use /book again.",
+        "slot_invalid": "The selected time is not valid; use /book again.",
+        "slot_selected": (
+            "Selected time: <b>{time}</b>\n\n"
+            "Send your full name and phone number in one message separated by |;\n"
+            "for example: <code>{example}</code>"
+        ),
+        "customer_example": "Sara Mohammadi | 09121234567",
+        "date_invalid_format": (
+            "Invalid date format. Please send it as <code>YYYY-MM-DD</code>."
+        ),
+        "date_invalid": "This date is not valid. Please send another date.",
+        "date_no_slots": (
+            "There are no available times on this day. "
+            "Send another day as <code>YYYY-MM-DD</code>."
+        ),
+        "slots_title": (
+            "<b>Available times on {day}</b> (timezone {timezone}){count_note}\n"
+            "Choose a time:"
+        ),
+        "slots_count_note": "\n(Showing the first {shown} of {total} available times)",
+        "customer_format": (
+            "Please send your name and phone number separated by |, for example:\n"
+            "<code>{example}</code>"
+        ),
+        "name_too_long": "The name is too long.",
+        "phone_invalid": "Invalid phone number; use digits only (for example 09121234567).",
+        "default_customer_name": "Customer",
+        "booking_success": (
+            "<b>✅ Your appointment has been booked successfully</b>\n\n"
+            "• Service: <b>{title}</b>\n"
+            "• Time: <b>{time}</b>\n"
+            "• Customer: {customer} — {phone}\n"
+            "• Appointment number: <b>#{id}</b>\n"
+            "• Tracking code: <code>{tracking_code}</code>\n"
+            "• Status: {status}\n"
+            "• Amount: {amount}\n\n"
+            "Use /my to view appointments and /cancel to cancel one."
+        ),
+        "help": (
+            "<b>OmniBook bot help</b>\n\n"
+            "/start — Main menu\n"
+            "/services — Browse active services\n"
+            "/book — Book a new appointment\n"
+            "/my — View appointments for this chat\n"
+            "/cancel — Cancel an active appointment\n"
+            "/history &lt;appointment-id&gt; — View status history\n"
+            "/settings — Change language\n"
+            "/help — This help\n\n"
+            "This bot is connected to OmniBook Engine through its HTTP API; customer and "
+            "booking data is stored and read by the Engine."
+        ),
+    },
+    "fa": {
+        "private_only": "ربات فقط در گفتگوی خصوصی با شما کار می‌کند. ابتدا ربات را باز کنید.",
+        "not_allowed": "دسترسی به این ربات برای شما فعال نیست.",
+        "rate_limited": "تعداد درخواست‌ها زیاد است؛ لطفاً کمی بعد دوباره تلاش کنید.",
+        "unexpected_error": "خطای غیرمنتظره‌ای رخ داد؛ لطفاً دوباره تلاش کنید.",
+        "invalid_request": "درخواست نامعتبر است. از /start استفاده کنید.",
+        "stale_button": "این دکمه دیگر معتبر نیست. از /start استفاده کنید.",
+        "unknown_command": (
+            "دستور را متوجه نشدم. از منوی زیر یکی از گزینه‌ها را انتخاب کنید "
+            "یا /help را بزنید."
+        ),
+        "use_buttons": "لطفاً از دکمه‌های پیام قبلی استفاده کنید.",
+        "err_network": "ارتباط با سرویس OmniBook برقرار نشد؛ لطفاً کمی بعد دوباره تلاش کنید.",
+        "err_auth": (
+            "دسترسی ربات به سرویس OmniBook برقرار نشد. "
+            "تنظیمات حساب سرویس را بررسی کنید."
+        ),
+        "err_generic": "خطا در انجام عملیات: {message}",
+        "err_time_unavailable": "این زمان دیگر آزاد نیست؛ لطفاً زمان یا روز دیگری انتخاب کنید.",
+        "err_active_booking_limit": (
+            "حداکثر تعداد نوبت‌های فعال برای این مشتری تکمیل شده است؛ "
+            "ابتدا یکی از نوبت‌ها را لغو کنید."
+        ),
+        "err_past_time": "زمان انتخاب‌شده در گذشته است.",
+        "err_target_inactive": "این سرویس یا تقویم رزرو غیرفعال است.",
+        "err_invalid_transition": "این تغییر وضعیت برای نوبت مجاز نیست.",
+        "err_cancellation_deadline": "مهلت لغو این نوبت گذشته است.",
+        "err_invalid_time": "زمان ارسال‌شده معتبر نیست.",
+        "status_PENDING": "در انتظار تأیید",
+        "status_CONFIRMED": "تأیید شده",
+        "status_COMPLETED": "انجام شده",
+        "status_NO_SHOW": "حاضر نشده",
+        "status_CANCELLED_BY_CUSTOMER": "لغو شده توسط مشتری",
+        "status_CANCELLED_BY_PROVIDER": "لغو شده توسط ارائه‌دهنده",
+        "menu_services": "📋 سرویس‌ها",
+        "menu_book": "📝 رزرو نوبت",
+        "menu_my": "🗓 نوبت‌های من",
+        "menu_cancel": "❌ لغو نوبت",
+        "menu_settings": "⚙️ تنظیمات",
+        "menu_help": "ℹ️ راهنما",
+        "menu_back": "⬅️ بازگشت",
+        "choose_language": "🌐 Please choose your language:\nلطفاً زبان خود را انتخاب کنید:",
+        "language_en": "🇬🇧 English",
+        "language_fa": "🇮🇷 فارسی",
+        "welcome": (
+            "<b>به ربات رزرو OmniBook خوش آمدید 👋</b>\n\n"
+            "از منوی زیر سرویس‌ها را ببینید، نوبت رزرو کنید، نوبت‌های خود را "
+            "ببینید یا نوبت فعال را لغو کنید."
+        ),
+        "settings_title": (
+            "⚙️ <b>تنظیمات</b>\nزبان فعلی: <b>{language}</b>\n\n"
+            "زبان خود را انتخاب کنید:"
+        ),
+        "services_title": "<b>سرویس‌های قابل رزرو</b>",
+        "no_services_show": (
+            "هنوز سرویس فعالی برای رزرو تعریف نشده است. ابتدا داده‌های نمونه را اجرا کنید."
+        ),
+        "no_services_book": (
+            "سرویس فعالی برای رزرو پیدا نشد. ابتدا داده‌های نمونه پروژه را وارد کنید."
+        ),
+        "duration": "{minutes} دقیقه",
+        "services_hint": "برای شروع رزرو، سرویس موردنظر را انتخاب کنید یا /book را بزنید.",
+        "book_choose_service": "<b>کدام سرویس را می‌خواهید رزرو کنید؟</b>",
+        "my_no_customer": (
+            "هنوز مشتری‌ای به این گفتگو متصل نشده است. با /book یک نوبت رزرو کنید."
+        ),
+        "my_empty": "برای شما هنوز نوبتی ثبت نشده است. با /book شروع کنید.",
+        "my_title": "<b>🗓 نوبت‌های شما</b>",
+        "service_number": "سرویس #{id}",
+        "my_item": (
+            "• <b>#{id} — {title}</b>\n"
+            "  زمان: {time}\n"
+            "  وضعیت: {status}\n"
+            "  مبلغ: {amount}\n"
+            "  کد پیگیری: <code>{tracking_code}</code>\n"
+            "  تاریخچه: /history {id}"
+        ),
+        "my_cancel_hint": "برای لغو نوبت از /cancel استفاده کنید.",
+        "cancel_no_customer": (
+            "نوبت فعالی برای این گفتگو پیدا نشد. ابتدا با /book نوبت بگیرید."
+        ),
+        "cancel_empty": "نوبت فعالی برای لغو وجود ندارد.",
+        "cancel_title": "<b>کدام نوبت را می‌خواهید لغو کنید؟</b>",
+        "cancel_item": "• #{id} — {title} — {time} — {status}",
+        "cancel_button": "لغو #{id} ({time})",
+        "default_service": "سرویس",
+        "cancel_not_owned": "این نوبت متعلق به این گفتگو نیست.",
+        "cancel_not_allowed": (
+            "این نوبت در وضعیت «{status}» است و قابل لغو نیست."
+        ),
+        "cancel_success": (
+            "<b>✅ نوبت #{id} لغو شد.</b>\n"
+            "وضعیت جدید: {status}\n"
+            "کد پیگیری: <code>{tracking_code}</code>\n"
+            "تاریخچه: /history {id}"
+        ),
+        "history_not_owned": "تاریخچه این نوبت برای این گفتگو قابل نمایش نیست.",
+        "history_empty": "تاریخچه‌ای برای این نوبت ثبت نشده است.",
+        "history_title": "<b>📜 تاریخچه نوبت #{id}</b>",
+        "history_event": "• مرحله {sequence} — {time} — {transition}",
+        "history_reason": " — دلیل: {reason}",
+        "history_usage": "شماره نوبت را به شکل /history 12 وارد کنید.",
+        "booking_inactive": "این سرویس دیگر فعال نیست. لطفاً /services را دوباره بزنید.",
+        "booking_service_summary": (
+            "سرویس انتخاب‌شده: <b>{title}</b>\n"
+            "مدت: {duration} — قیمت: {price}\n\n"
+            "تاریخ را به شکل <code>YYYY-MM-DD</code> وارد کنید؛ "
+            "مثلاً <code>{tomorrow}</code>.\n"
+            "برای انصراف /start را بزنید."
+        ),
+        "slot_expired": "زمان انتخاب‌شده منقضی شده است؛ دوباره /book را بزنید.",
+        "slot_invalid": "زمان انتخاب‌شده معتبر نیست؛ دوباره /book را بزنید.",
+        "slot_selected": (
+            "زمان انتخاب‌شده: <b>{time}</b>\n\n"
+            "نام و شماره تلفن را در یک پیام با جداکننده | بفرستید؛\n"
+            "مثلاً: <code>{example}</code>"
+        ),
+        "customer_example": "سارا محمدی | 09121234567",
+        "date_invalid_format": (
+            "قالب تاریخ درست نیست. لطفاً به شکل <code>YYYY-MM-DD</code> بفرستید."
+        ),
+        "date_invalid": "این تاریخ معتبر نیست. یک تاریخ دیگر بفرستید.",
+        "date_no_slots": (
+            "برای این روز زمان آزادی وجود ندارد. "
+            "روز دیگری را به شکل <code>YYYY-MM-DD</code> بفرستید."
+        ),
+        "slots_title": (
+            "<b>زمان‌های آزاد {day}</b> (به وقت {timezone}){count_note}\n"
+            "یکی از زمان‌ها را انتخاب کنید:"
+        ),
+        "slots_count_note": "\n(نمایش {shown} زمان اول از {total} زمان آزاد)",
+        "customer_format": (
+            "لطفاً نام و شماره تلفن را با جداکننده | بفرستید؛ مثلاً:\n"
+            "<code>{example}</code>"
+        ),
+        "name_too_long": "نام واردشده بیش از حد طولانی است.",
+        "phone_invalid": "شماره تلفن معتبر نیست؛ فقط رقم وارد کنید (مثلاً 09121234567).",
+        "default_customer_name": "مشتری",
+        "booking_success": (
+            "<b>✅ نوبت شما با موفقیت ثبت شد</b>\n\n"
+            "• سرویس: <b>{title}</b>\n"
+            "• زمان: <b>{time}</b>\n"
+            "• مشتری: {customer} — {phone}\n"
+            "• شماره نوبت: <b>#{id}</b>\n"
+            "• کد پیگیری: <code>{tracking_code}</code>\n"
+            "• وضعیت: {status}\n"
+            "• مبلغ: {amount}\n\n"
+            "برای مشاهده نوبت‌ها /my و برای لغو /cancel را بزنید."
+        ),
+        "help": (
+            "<b>راهنمای ربات OmniBook</b>\n\n"
+            "/start — منوی اصلی\n"
+            "/services — مشاهده سرویس‌های فعال\n"
+            "/book — رزرو نوبت جدید\n"
+            "/my — مشاهده نوبت‌های این گفتگو\n"
+            "/cancel — لغو نوبت فعال\n"
+            "/history &lt;شماره نوبت&gt; — مشاهده تاریخچه تغییر وضعیت\n"
+            "/settings — تغییر زبان\n"
+            "/help — همین راهنما\n\n"
+            "این ربات از طریق HTTP API به OmniBook Engine متصل است و داده‌ها را در "
+            "جدول‌های Customers، CustomerPhones، Appointments، AppointmentLogs و Services "
+            "ثبت و خوانده می‌کند."
+        ),
+    },
 }
+
+
+def translate(lang: str, key: str, **values: object) -> str:
+    table = TEXTS.get(lang, TEXTS[DEFAULT_LANGUAGE])
+    template = table.get(key)
+    if template is None:
+        template = TEXTS[DEFAULT_LANGUAGE].get(key, key)
+    if values:
+        return template.format(**values)
+    return template
 
 CHAT_STATE: dict[int, dict] = {}
 CHAT_STATE_TTL_SECONDS = 30 * 60
@@ -289,6 +623,7 @@ class Bot:
         allowed_user_ids: set[int] | None = None,
         rate_limit_requests: int = RATE_LIMIT_REQUESTS,
         rate_limit_window: float = RATE_LIMIT_WINDOW_SECONDS,
+        settings_file: str = "",
     ) -> None:
         self.engine = engine
         self.telegram = telegram
@@ -297,8 +632,84 @@ class Bot:
         self.allowed_user_ids = set(allowed_user_ids or ())
         self.rate_limit_requests = max(1, int(rate_limit_requests))
         self.rate_limit_window = max(1.0, float(rate_limit_window))
+        self.settings_file = settings_file.strip()
+        self.chat_languages: dict[int, str] = {}
+        self._load_languages()
         self.chat_customers: dict[str, list[int]] = {}
         self._recent_requests: dict[int, deque[float]] = {}
+
+    # ------------------------------------------------------- language settings
+    def _load_languages(self) -> None:
+        path = self.settings_file
+        if not path:
+            return
+        try:
+            with open(path, encoding="utf-8") as handle:
+                payload = json.load(handle)
+        except FileNotFoundError:
+            return
+        except (OSError, ValueError, TypeError) as error:
+            log(f"Could not load bot settings: {type(error).__name__}")
+            return
+        raw = payload.get("languages") if isinstance(payload, dict) else None
+        if not isinstance(raw, dict):
+            return
+        for key, value in raw.items():
+            try:
+                chat_id = int(key)
+            except (TypeError, ValueError):
+                continue
+            if value in SUPPORTED_LANGUAGES:
+                self.chat_languages[chat_id] = str(value)
+        while len(self.chat_languages) > MAX_CHAT_LANGUAGES:
+            self.chat_languages.pop(next(iter(self.chat_languages)))
+
+    def _save_languages(self) -> None:
+        path = self.settings_file
+        if not path:
+            return
+        directory = os.path.dirname(os.path.abspath(path))
+        temp_path = f"{path}.tmp"
+        try:
+            os.makedirs(directory, exist_ok=True)
+            with open(temp_path, "w", encoding="utf-8") as handle:
+                json.dump(
+                    {
+                        "languages": {
+                            str(chat_id): language
+                            for chat_id, language in self.chat_languages.items()
+                        }
+                    },
+                    handle,
+                    ensure_ascii=False,
+                    sort_keys=True,
+                )
+            os.replace(temp_path, path)
+        except OSError as error:
+            log(f"Could not save bot settings: {type(error).__name__}")
+            try:
+                os.remove(temp_path)
+            except OSError:
+                pass
+
+    def saved_language(self, chat_id: int) -> str | None:
+        return self.chat_languages.get(chat_id)
+
+    def language(self, chat_id: int) -> str:
+        return self.chat_languages.get(chat_id, DEFAULT_LANGUAGE)
+
+    def set_language(self, chat_id: int, language: str) -> None:
+        if language not in SUPPORTED_LANGUAGES:
+            return
+        if self.chat_languages.get(chat_id) == language:
+            return
+        if chat_id not in self.chat_languages and len(self.chat_languages) >= MAX_CHAT_LANGUAGES:
+            self.chat_languages.pop(next(iter(self.chat_languages)))
+        self.chat_languages[chat_id] = language
+        self._save_languages()
+
+    def t(self, chat_id: int, key: str, **values: object) -> str:
+        return translate(self.language(chat_id), key, **values)
 
     # ------------------------------------------------------- guards and state
     def remember_customer(self, chat_id: int, customer_id: int) -> None:
@@ -354,31 +765,72 @@ class Bot:
         except (TypeError, ValueError):
             return str(iso_value)
 
-    def status_label(self, status: str) -> str:
-        return STATUS_LABELS.get(status, status)
+    def status_label(self, status: str, language: str = DEFAULT_LANGUAGE) -> str:
+        key = f"status_{status}"
+        table = TEXTS.get(language, TEXTS[DEFAULT_LANGUAGE])
+        return table.get(key) or TEXTS[DEFAULT_LANGUAGE].get(key, status)
 
-    def error_text(self, error: ApiError) -> str:
+    def error_text(self, error: ApiError, language: str = DEFAULT_LANGUAGE) -> str:
         if error.status == 429:
-            return "تعداد درخواست‌ها زیاد است؛ چند لحظه بعد دوباره تلاش کنید."
+            return translate(language, "rate_limited")
         if error.status == 0:
-            return "ارتباط با سرویس OmniBook برقرار نشد؛ لطفاً کمی بعد دوباره تلاش کنید."
+            return translate(language, "err_network")
         if error.status in (401, 403):
-            return "دسترسی ربات به سرویس OmniBook برقرار نشد. تنظیمات حساب سرویس را بررسی کنید."
-        mapped = ERROR_LABELS.get(error.message)
-        if mapped:
-            return mapped
-        return f"خطا در انجام عملیات: {escape(error.message)}"
+            return translate(language, "err_auth")
+        key = ERROR_KEYS.get(error.message)
+        if key:
+            return translate(language, key)
+        return translate(language, "err_generic", message=escape(error.message))
 
-    def main_menu(self) -> dict:
+    def main_menu(self, chat_id: int) -> dict:
         return inline(
             [
-                [("📋 سرویس‌ها", "m|services")],
-                [("📝 رزرو نوبت", "m|book")],
-                [("🗓 نوبت‌های من", "m|my")],
-                [("❌ لغو نوبت", "m|cancel")],
-                [("ℹ️ راهنما", "m|help")],
+                [(self.t(chat_id, "menu_services"), "m|services")],
+                [(self.t(chat_id, "menu_book"), "m|book")],
+                [(self.t(chat_id, "menu_my"), "m|my")],
+                [(self.t(chat_id, "menu_cancel"), "m|cancel")],
+                [
+                    (self.t(chat_id, "menu_settings"), "m|settings"),
+                    (self.t(chat_id, "menu_help"), "m|help"),
+                ],
             ]
         )
+
+    def show_language_picker(self, chat_id: int) -> None:
+        self.telegram.send_message(
+            chat_id,
+            translate(DEFAULT_LANGUAGE, "choose_language"),
+            inline(
+                [
+                    [
+                        (TEXTS["en"]["language_en"], "lang|en"),
+                        (TEXTS["fa"]["language_fa"], "lang|fa"),
+                    ]
+                ]
+            ),
+        )
+
+    def show_settings(self, chat_id: int) -> None:
+        language = self.language(chat_id)
+        english_label = TEXTS["en"]["language_en"]
+        persian_label = TEXTS["fa"]["language_fa"]
+        if language == "en":
+            english_label = f"{english_label} ✅"
+        else:
+            persian_label = f"{persian_label} ✅"
+        self.telegram.send_message(
+            chat_id,
+            self.t(chat_id, "settings_title", language=LANGUAGE_NAMES[language]),
+            inline(
+                [
+                    [(english_label, "lang|en"), (persian_label, "lang|fa")],
+                    [(self.t(chat_id, "menu_back"), "m|menu")],
+                ]
+            ),
+        )
+
+    def send_welcome(self, chat_id: int) -> None:
+        self.telegram.send_message(chat_id, self.t(chat_id, "welcome"), self.main_menu(chat_id))
 
     def catalog(self) -> tuple[list[dict], list[dict], dict[int, dict]]:
         services = [
@@ -398,14 +850,17 @@ class Bot:
                 pair_by_service[service_id] = link
         return services, links, pair_by_service
 
-    def service_rows(self, services: list[dict], pair_by_service: dict[int, dict]) -> list[list[tuple[str, str]]]:
+    def service_rows(
+        self, chat_id: int, services: list[dict], pair_by_service: dict[int, dict]
+    ) -> list[list[tuple[str, str]]]:
         rows: list[list[tuple[str, str]]] = []
         for service in services:
             pair = pair_by_service.get(service["id"])
             if not pair:
                 continue
+            duration = self.t(chat_id, "duration", minutes=service["duration_minutes"])
             label = (
-                f"{service['title']} — {service['duration_minutes']} دقیقه — "
+                f"{service['title']} — {duration} — "
                 f"{self.money(service.get('base_price'), service.get('currency'))}"
             )
             rows.append([(label[:60], f"svc|{pair['id']}|{service['id']}")])
@@ -415,28 +870,28 @@ class Bot:
         try:
             services, _, pair_by_service = self.catalog()
         except ApiError as error:
-            self.telegram.send_message(chat_id, self.error_text(error))
-            return
-        rows = self.service_rows(services, pair_by_service)
-        if not rows:
             self.telegram.send_message(
-                chat_id,
-                "هنوز سرویس فعالی برای رزرو تعریف نشده است. ابتدا داده‌های نمونه را اجرا کنید.",
+                chat_id, self.error_text(error, self.language(chat_id))
             )
             return
-        lines = ["<b>سرویس‌های قابل رزرو</b>", ""]
+        rows = self.service_rows(chat_id, services, pair_by_service)
+        if not rows:
+            self.telegram.send_message(chat_id, self.t(chat_id, "no_services_show"))
+            return
+        lines = [self.t(chat_id, "services_title"), ""]
         for service in services:
             if service["id"] not in pair_by_service:
                 continue
             description = service.get("description")
+            duration = self.t(chat_id, "duration", minutes=service["duration_minutes"])
             lines.append(
-                f"• <b>{escape(service['title'])}</b> — {service['duration_minutes']} دقیقه — "
+                f"• <b>{escape(service['title'])}</b> — {duration} — "
                 f"{escape(self.money(service.get('base_price'), service.get('currency')))}"
             )
             if description:
                 lines.append(f"  {escape(description)}")
         lines.append("")
-        lines.append("برای شروع رزرو، سرویس موردنظر را انتخاب کنید یا /book را بزنید.")
+        lines.append(self.t(chat_id, "services_hint"))
         self.telegram.send_message(chat_id, "\n".join(lines), inline(rows))
 
     def show_book_menu(self, chat_id: int) -> None:
@@ -444,18 +899,17 @@ class Bot:
         try:
             services, _, pair_by_service = self.catalog()
         except ApiError as error:
-            self.telegram.send_message(chat_id, self.error_text(error))
-            return
-        rows = self.service_rows(services, pair_by_service)
-        if not rows:
             self.telegram.send_message(
-                chat_id,
-                "سرویس فعالی برای رزرو پیدا نشد. ابتدا داده‌های نمونه پروژه را وارد کنید.",
+                chat_id, self.error_text(error, self.language(chat_id))
             )
+            return
+        rows = self.service_rows(chat_id, services, pair_by_service)
+        if not rows:
+            self.telegram.send_message(chat_id, self.t(chat_id, "no_services_book"))
             return
         self.telegram.send_message(
             chat_id,
-            "<b>کدام سرویس را می‌خواهید رزرو کنید؟</b>",
+            self.t(chat_id, "book_choose_service"),
             inline(rows),
         )
 
@@ -490,7 +944,7 @@ class Bot:
 
         wanted_phone = normalize_digits(phone).strip()
         parts = full_name.split()
-        first_name = parts[0] if parts else "مشتری"
+        first_name = parts[0] if parts else self.t(chat_id, "default_customer_name")
         last_name = " ".join(parts[1:]) if len(parts) > 1 else None
         payload: dict = {
             "membership_code": self.chat_membership_code(chat_id),
@@ -514,13 +968,11 @@ class Bot:
         return customer_id
 
     def show_my_appointments(self, chat_id: int) -> None:
+        language = self.language(chat_id)
         try:
             customer_ids = self.chat_customer_ids(chat_id)
             if not customer_ids:
-                self.telegram.send_message(
-                    chat_id,
-                    "هنوز مشتری‌ای به این گفتگو متصل نشده است. با /book یک نوبت رزرو کنید.",
-                )
+                self.telegram.send_message(chat_id, self.t(chat_id, "my_no_customer"))
                 return
             appointments = self.engine.list_all("appointments")
             services, _, pair_by_service = self.catalog()
@@ -536,36 +988,45 @@ class Bot:
             ]
             mine.sort(key=lambda item: item["id"], reverse=True)
             if not mine:
-                self.telegram.send_message(
-                    chat_id, "برای شما هنوز نوبتی ثبت نشده است. با /book شروع کنید."
-                )
+                self.telegram.send_message(chat_id, self.t(chat_id, "my_empty"))
                 return
-            lines = ["<b>🗓 نوبت‌های شما</b>", ""]
+            lines = [self.t(chat_id, "my_title"), ""]
             for item in mine[:10]:
                 pair_id = item.get("resource_service_id")
                 service = pair_service.get(pair_id)
-                service_title = service["title"] if service else f"سرویس #{pair_id}"
+                service_title = (
+                    service["title"]
+                    if service
+                    else self.t(chat_id, "service_number", id=pair_id)
+                )
                 lines.append(
-                    f"• <b>#{item['id']} — {escape(service_title)}</b>\n"
-                    f"  زمان: {escape(self.local_time(item['start_at']))}\n"
-                    f"  وضعیت: {escape(self.status_label(item['status']))}\n"
-                    f"  مبلغ: {escape(self.money(item.get('amount_at_booking'), item.get('currency')))}\n"
-                    f"  کد پیگیری: <code>{escape(item['tracking_code'])}</code>\n"
-                    f"  تاریخچه: /history {item['id']}"
+                    self.t(
+                        chat_id,
+                        "my_item",
+                        id=item["id"],
+                        title=escape(service_title),
+                        time=escape(self.local_time(item["start_at"])),
+                        status=escape(self.status_label(item["status"], language)),
+                        amount=escape(
+                            self.money(
+                                item.get("amount_at_booking"), item.get("currency")
+                            )
+                        ),
+                        tracking_code=escape(item["tracking_code"]),
+                    )
                 )
             lines.append("")
-            lines.append("برای لغو نوبت از /cancel استفاده کنید.")
+            lines.append(self.t(chat_id, "my_cancel_hint"))
             self.telegram.send_message(chat_id, "\n".join(lines))
         except ApiError as error:
-            self.telegram.send_message(chat_id, self.error_text(error))
+            self.telegram.send_message(chat_id, self.error_text(error, language))
 
     def show_cancel_menu(self, chat_id: int) -> None:
+        language = self.language(chat_id)
         try:
             customer_ids = self.chat_customer_ids(chat_id)
             if not customer_ids:
-                self.telegram.send_message(
-                    chat_id, "نوبت فعالی برای این گفتگو پیدا نشد. ابتدا با /book نوبت بگیرید."
-                )
+                self.telegram.send_message(chat_id, self.t(chat_id, "cancel_no_customer"))
                 return
             appointments = self.engine.list_all("appointments")
             services, _, pair_by_service = self.catalog()
@@ -577,60 +1038,66 @@ class Bot:
                 and item.get("status") in ("PENDING", "CONFIRMED")
             ]
             if not active:
-                self.telegram.send_message(chat_id, "نوبت فعالی برای لغو وجود ندارد.")
+                self.telegram.send_message(chat_id, self.t(chat_id, "cancel_empty"))
                 return
             rows: list[list[tuple[str, str]]] = []
-            lines = ["<b>کدام نوبت را می‌خواهید لغو کنید؟</b>", ""]
+            lines = [self.t(chat_id, "cancel_title"), ""]
             for item in active:
                 link = pair_by_service.get(item.get("resource_service_id"))
                 service = service_by_id.get(link.get("service_id")) if link else None
-                title = service["title"] if service else "سرویس"
+                title = service["title"] if service else self.t(chat_id, "default_service")
+                local_time = self.local_time(item["start_at"])
                 lines.append(
-                    f"• #{item['id']} — {escape(title)} — "
-                    f"{escape(self.local_time(item['start_at']))} — "
-                    f"{escape(self.status_label(item['status']))}"
+                    self.t(
+                        chat_id,
+                        "cancel_item",
+                        id=item["id"],
+                        title=escape(title),
+                        time=escape(local_time),
+                        status=escape(self.status_label(item["status"], language)),
+                    )
                 )
-                rows.append(
-                    [
-                        (
-                            f"لغو #{item['id']} ({self.local_time(item['start_at'])})"[:60],
-                            f"cx|{item['id']}",
-                        )
-                    ]
-                )
+                button = self.t(
+                    chat_id, "cancel_button", id=item["id"], time=local_time
+                )[:60]
+                rows.append([(button, f"cx|{item['id']}")])
             self.telegram.send_message(chat_id, "\n".join(lines), inline(rows))
         except ApiError as error:
-            self.telegram.send_message(chat_id, self.error_text(error))
+            self.telegram.send_message(chat_id, self.error_text(error, language))
 
     def show_history(self, chat_id: int, appointment_id: int) -> None:
+        language = self.language(chat_id)
         try:
             customer_ids = self.chat_customer_ids(chat_id)
             appointment = self.engine.call("GET", f"/v1/appointments/{appointment_id}")
             if appointment.get("customer_id") not in customer_ids:
-                self.telegram.send_message(
-                    chat_id, "تاریخچه این نوبت برای این گفتگو قابل نمایش نیست."
-                )
+                self.telegram.send_message(chat_id, self.t(chat_id, "history_not_owned"))
                 return
             events = self.engine.call("GET", f"/v1/appointments/{appointment_id}/events?limit=100")
             if not isinstance(events, list) or not events:
-                self.telegram.send_message(chat_id, "تاریخچه‌ای برای این نوبت ثبت نشده است.")
+                self.telegram.send_message(chat_id, self.t(chat_id, "history_empty"))
                 return
-            lines = [f"<b>📜 تاریخچه نوبت #{appointment_id}</b>", ""]
+            lines = [self.t(chat_id, "history_title", id=appointment_id), ""]
             for event in events:
                 previous = event.get("from_status")
                 transition = (
-                    f"{self.status_label(previous)} → " if previous else ""
-                ) + self.status_label(event.get("to_status", ""))
-                line = (
-                    f"• مرحله {event.get('sequence_no')} — "
-                    f"{escape(self.local_time(event.get('changed_at', '')))} — {escape(transition)}"
+                    f"{self.status_label(previous, language)} → " if previous else ""
+                ) + self.status_label(event.get("to_status", ""), language)
+                line = self.t(
+                    chat_id,
+                    "history_event",
+                    sequence=event.get("sequence_no"),
+                    time=escape(self.local_time(event.get("changed_at", ""))),
+                    transition=escape(transition),
                 )
                 if event.get("reason"):
-                    line += f" — دلیل: {escape(event['reason'])}"
+                    line += self.t(
+                        chat_id, "history_reason", reason=escape(event["reason"])
+                    )
                 lines.append(line)
             self.telegram.send_message(chat_id, "\n".join(lines))
         except ApiError as error:
-            self.telegram.send_message(chat_id, self.error_text(error))
+            self.telegram.send_message(chat_id, self.error_text(error, language))
 
     # ----------------------------------------------------------------- callbacks
     def on_callback(self, callback: dict) -> None:
@@ -643,23 +1110,26 @@ class Bot:
             self.telegram.answer_callback(callback_id)
             return
         chat_id = int(chat_id)
+        language = self.language(chat_id)
         if chat.get("type") != "private":
-            self.telegram.answer_callback(
-                callback_id, "ربات فقط در گفتگوی خصوصی با شما کار می‌کند."
-            )
+            self.telegram.answer_callback(callback_id, translate(language, "private_only"))
             return
         if not self._is_allowed(chat_id):
-            self.telegram.answer_callback(callback_id, "دسترسی به این ربات برای شما فعال نیست.")
+            self.telegram.answer_callback(callback_id, translate(language, "not_allowed"))
             return
         if not self._allow_request(chat_id):
-            self.telegram.answer_callback(
-                callback_id, "تعداد درخواست‌ها زیاد است؛ کمی بعد دوباره تلاش کنید."
-            )
+            self.telegram.answer_callback(callback_id, translate(language, "rate_limited"))
             return
         self.telegram.answer_callback(callback_id)
         parts = data.split("|") if data else []
         try:
-            if data == "m|services":
+            if len(parts) == 2 and parts[0] == "lang" and parts[1] in SUPPORTED_LANGUAGES:
+                self.set_language(chat_id, parts[1])
+                message_id = message.get("message_id")
+                if message_id:
+                    self.telegram.edit_reply_markup(chat_id, int(message_id))
+                self.send_welcome(chat_id)
+            elif data == "m|services":
                 self.show_services(chat_id)
             elif data == "m|book":
                 self.show_book_menu(chat_id)
@@ -667,6 +1137,13 @@ class Bot:
                 self.show_my_appointments(chat_id)
             elif data == "m|cancel":
                 self.show_cancel_menu(chat_id)
+            elif data == "m|settings":
+                self.show_settings(chat_id)
+            elif data == "m|menu":
+                if self.saved_language(chat_id) is None:
+                    self.show_language_picker(chat_id)
+                else:
+                    self.send_welcome(chat_id)
             elif data == "m|help":
                 self.send_help(chat_id)
             elif len(parts) == 3 and parts[0] == "svc":
@@ -676,23 +1153,21 @@ class Bot:
             elif len(parts) == 2 and parts[0] == "cx":
                 self.cancel_appointment(chat_id, int(parts[1]), message.get("message_id"))
             else:
-                self.telegram.send_message(chat_id, "این دکمه دیگر معتبر نیست. از /start استفاده کنید.")
+                self.telegram.send_message(chat_id, self.t(chat_id, "stale_button"))
         except (ValueError, KeyError):
-            self.telegram.send_message(chat_id, "درخواست نامعتبر است. از /start استفاده کنید.")
+            self.telegram.send_message(chat_id, self.t(chat_id, "invalid_request"))
         except ApiError as error:
-            self.telegram.send_message(chat_id, self.error_text(error))
+            self.telegram.send_message(chat_id, self.error_text(error, self.language(chat_id)))
         except Exception as error:  # keep the polling loop alive
             log(f"Callback handler failure: {type(error).__name__}")
-            self.telegram.send_message(chat_id, "خطای غیرمنتظره‌ای رخ داد؛ دوباره تلاش کنید.")
+            self.telegram.send_message(chat_id, self.t(chat_id, "unexpected_error"))
 
     def start_booking(self, chat_id: int, pair_id: int, service_id: int) -> None:
         services, _, pair_by_service = self.catalog()
         service = next((item for item in services if item["id"] == service_id), None)
         pair = pair_by_service.get(service_id)
         if service is None or pair is None or int(pair["id"]) != pair_id:
-            self.telegram.send_message(
-                chat_id, "این سرویس دیگر فعال نیست. لطفاً /services را دوباره بزنید."
-            )
+            self.telegram.send_message(chat_id, self.t(chat_id, "booking_inactive"))
             return
         self._set_state(
             chat_id,
@@ -704,24 +1179,29 @@ class Bot:
             },
         )
         tomorrow = datetime.now(self.tz).date()
+        duration = self.t(chat_id, "duration", minutes=service["duration_minutes"])
         self.telegram.send_message(
             chat_id,
-            f"سرویس انتخاب‌شده: <b>{escape(service['title'])}</b>\n"
-            f"مدت: {service['duration_minutes']} دقیقه — "
-            f"قیمت: {escape(self.money(service.get('base_price'), service.get('currency')))}\n\n"
-            f"تاریخ را به شکل <code>YYYY-MM-DD</code> وارد کنید؛ "
-            f"مثلاً <code>{tomorrow.isoformat()}</code>.\n"
-            "برای انصراف /start را بزنید.",
+            self.t(
+                chat_id,
+                "booking_service_summary",
+                title=escape(service["title"]),
+                duration=duration,
+                price=escape(
+                    self.money(service.get("base_price"), service.get("currency"))
+                ),
+                tomorrow=tomorrow.isoformat(),
+            ),
         )
 
     def choose_slot(self, chat_id: int, index: int) -> None:
         state = self._get_state(chat_id)
         if not state or state.get("mode") != "awaiting_slot":
-            self.telegram.send_message(chat_id, "زمان انتخاب‌شده منقضی شده است؛ دوباره /book را بزنید.")
+            self.telegram.send_message(chat_id, self.t(chat_id, "slot_expired"))
             return
         slots = state.get("slots") or []
         if index < 0 or index >= len(slots):
-            self.telegram.send_message(chat_id, "زمان انتخاب‌شده معتبر نیست؛ دوباره /book را بزنید.")
+            self.telegram.send_message(chat_id, self.t(chat_id, "slot_invalid"))
             return
         start_iso = slots[index]
         self._set_state(
@@ -735,26 +1215,20 @@ class Bot:
         )
         self.telegram.send_message(
             chat_id,
-            f"زمان انتخاب‌شده: <b>{escape(self.local_time(start_iso))}</b>\n\n"
-            "نام و شماره تلفن را در یک پیام با جداکننده | بفرستید؛\n"
-            "مثلاً: <code>سارا محمدی | 09121234567</code>",
+            self.t(
+                chat_id,
+                "slot_selected",
+                time=escape(self.local_time(start_iso)),
+                example=escape(self.t(chat_id, "customer_example")),
+            ),
         )
 
     # ------------------------------------------------------------------ messages
     def send_help(self, chat_id: int) -> None:
         self.telegram.send_message(
             chat_id,
-            "<b>راهنمای ربات OmniBook</b>\n\n"
-            "/services — مشاهده سرویس‌های فعال\n"
-            "/book — رزرو نوبت جدید\n"
-            "/my — مشاهده نوبت‌های این گفتگو\n"
-            "/cancel — لغو نوبت فعال\n"
-            "/history &lt;شماره نوبت&gt; — مشاهده تاریخچه تغییر وضعیت\n"
-            "/help — همین راهنما\n\n"
-            "این ربات از طریق HTTP API به OmniBook Engine متصل است و داده‌ها را در "
-            "جدول‌های Customers، CustomerPhones، Appointments، AppointmentLogs و Services "
-            "ثبت و خوانده می‌کند.",
-            self.main_menu(),
+            self.t(chat_id, "help"),
+            self.main_menu(chat_id),
         )
 
     def on_message(self, message: dict) -> None:
@@ -764,18 +1238,17 @@ class Bot:
         if chat_id is None or not text:
             return
         chat_id = int(chat_id)
+        language = self.language(chat_id)
         if chat.get("type") != "private":
             self.telegram.send_message(
-                chat_id, "ربات فقط در گفتگوی خصوصی با شما کار می‌کند. ابتدا ربات را باز کنید."
+                chat_id, translate(language, "private_only")
             )
             return
         if not self._is_allowed(chat_id):
-            self.telegram.send_message(chat_id, "دسترسی به این ربات برای شما فعال نیست.")
+            self.telegram.send_message(chat_id, translate(language, "not_allowed"))
             return
         if not self._allow_request(chat_id):
-            self.telegram.send_message(
-                chat_id, "تعداد درخواست‌ها زیاد است؛ لطفاً کمی بعد دوباره تلاش کنید."
-            )
+            self.telegram.send_message(chat_id, translate(language, "rate_limited"))
             return
         raw_command = text.split()[0] if text.startswith("/") else ""
         command = raw_command.split("@", 1)[0].lower() if raw_command else ""
@@ -784,15 +1257,16 @@ class Bot:
             if command in ("/start", "/help"):
                 CHAT_STATE.pop(chat_id, None)
                 if command == "/start":
-                    self.telegram.send_message(
-                        chat_id,
-                        "<b>به ربات رزرو OmniBook خوش آمدید 👋</b>\n\n"
-                        "از منوی زیر سرویس‌ها را ببینید، نوبت رزرو کنید، نوبت‌های خود را "
-                        "ببینید یا نوبت فعال را لغو کنید.",
-                        self.main_menu(),
-                    )
+                    if self.saved_language(chat_id) is None:
+                        self.show_language_picker(chat_id)
+                    else:
+                        self.send_welcome(chat_id)
                 else:
                     self.send_help(chat_id)
+                return
+            if command in ("/settings", "/language"):
+                CHAT_STATE.pop(chat_id, None)
+                self.show_settings(chat_id)
                 return
             if command == "/services":
                 CHAT_STATE.pop(chat_id, None)
@@ -812,7 +1286,9 @@ class Bot:
             if command == "/history":
                 parts = text.split()
                 if len(parts) < 2 or not normalize_digits(parts[1]).isdigit():
-                    self.telegram.send_message(chat_id, "شماره نوبت را به شکل /history 12 وارد کنید.")
+                    self.telegram.send_message(
+                        chat_id, self.t(chat_id, "history_usage")
+                    )
                     return
                 self.show_history(chat_id, int(normalize_digits(parts[1])))
                 return
@@ -820,8 +1296,9 @@ class Bot:
             state = self._get_state(chat_id)
             if state is None:
                 self.telegram.send_message(
-                    chat_id, "دستور را متوجه نشدم. از منوی زیر یکی از گزینه‌ها را انتخاب کنید یا /help را بزنید.",
-                    self.main_menu(),
+                    chat_id,
+                    self.t(chat_id, "unknown_command"),
+                    self.main_menu(chat_id),
                 )
                 return
             mode = state.get("mode")
@@ -830,31 +1307,30 @@ class Bot:
             elif mode == "awaiting_customer":
                 self.handle_customer_details(chat_id, state, text)
             else:
-                self.telegram.send_message(chat_id, "لطفاً از دکمه‌های پیام قبلی استفاده کنید.")
+                self.telegram.send_message(chat_id, self.t(chat_id, "use_buttons"))
         except ApiError as error:
-            self.telegram.send_message(chat_id, self.error_text(error))
+            self.telegram.send_message(
+                chat_id, self.error_text(error, self.language(chat_id))
+            )
         except Exception as error:
             log(f"Message handler failure: {type(error).__name__}")
-            self.telegram.send_message(chat_id, "خطای غیرمنتظره‌ای رخ داد؛ لطفاً دوباره تلاش کنید.")
+            self.telegram.send_message(
+                chat_id, self.t(chat_id, "unexpected_error")
+            )
 
     def handle_date(self, chat_id: int, state: dict, text: str) -> None:
         normalized = normalize_digits(text).strip().replace("/", "-").replace(".", "-")
         if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", normalized):
-            self.telegram.send_message(
-                chat_id, "قالب تاریخ درست نیست. لطفاً به شکل <code>YYYY-MM-DD</code> بفرستید."
-            )
+            self.telegram.send_message(chat_id, self.t(chat_id, "date_invalid_format"))
             return
         try:
             day = date.fromisoformat(normalized)
         except ValueError:
-            self.telegram.send_message(chat_id, "این تاریخ معتبر نیست. یک تاریخ دیگر بفرستید.")
+            self.telegram.send_message(chat_id, self.t(chat_id, "date_invalid"))
             return
         slots = self.engine.availability(int(state["pair_id"]), day)
         if not slots:
-            self.telegram.send_message(
-                chat_id,
-                "برای این روز زمان آزادی وجود ندارد. روز دیگری را به شکل <code>YYYY-MM-DD</code> بفرستید.",
-            )
+            self.telegram.send_message(chat_id, self.t(chat_id, "date_no_slots"))
             return
         shown = slots[:16]
         rows: list[list[tuple[str, str]]] = []
@@ -876,11 +1352,23 @@ class Bot:
                 "day": day.isoformat(),
             },
         )
-        count_note = "" if len(slots) <= len(shown) else f"\n(نمایش {len(shown)} زمان اول از {len(slots)} زمان آزاد)"
+        count_note = ""
+        if len(slots) > len(shown):
+            count_note = self.t(
+                chat_id,
+                "slots_count_note",
+                shown=len(shown),
+                total=len(slots),
+            )
         self.telegram.send_message(
             chat_id,
-            f"<b>زمان‌های آزاد {day.isoformat()}</b> (به وقت {escape(str(self.tz))}){count_note}\n"
-            "یکی از زمان‌ها را انتخاب کنید:",
+            self.t(
+                chat_id,
+                "slots_title",
+                day=day.isoformat(),
+                timezone=escape(str(self.tz)),
+                count_note=count_note,
+            ),
             inline(rows),
         )
 
@@ -889,21 +1377,23 @@ class Bot:
         if len(parts) != 2 or not parts[0] or not parts[1]:
             self.telegram.send_message(
                 chat_id,
-                "لطفاً نام و شماره تلفن را با جداکننده | بفرستید؛ مثلاً:\n"
-                "<code>سارا محمدی | 09121234567</code>",
+                self.t(
+                    chat_id,
+                    "customer_format",
+                    example=escape(self.t(chat_id, "customer_example")),
+                ),
             )
             return
         full_name, raw_phone = parts
         full_name = full_name.strip()
         if len(full_name) > 100:
-            self.telegram.send_message(chat_id, "نام واردشده بیش از حد طولانی است.")
+            self.telegram.send_message(chat_id, self.t(chat_id, "name_too_long"))
             return
         phone = normalize_digits(raw_phone).strip()
         if not re.fullmatch(r"\+?\d{5,20}", phone):
-            self.telegram.send_message(
-                chat_id, "شماره تلفن معتبر نیست؛ فقط رقم وارد کنید (مثلاً 09121234567)."
-            )
+            self.telegram.send_message(chat_id, self.t(chat_id, "phone_invalid"))
             return
+        language = self.language(chat_id)
         try:
             customer_id = self.find_or_create_customer(chat_id, full_name, phone)
             appointment = self.engine.call(
@@ -917,33 +1407,52 @@ class Bot:
             )
         except ApiError as error:
             CHAT_STATE.pop(chat_id, None)
-            self.telegram.send_message(chat_id, self.error_text(error), self.main_menu())
+            self.telegram.send_message(
+                chat_id,
+                self.error_text(error, self.language(chat_id)),
+                self.main_menu(chat_id),
+            )
             return
         CHAT_STATE.pop(chat_id, None)
         self.telegram.send_message(
             chat_id,
-            "<b>✅ نوبت شما با موفقیت ثبت شد</b>\n\n"
-            f"• سرویس: <b>{escape(state['service_title'])}</b>\n"
-            f"• زمان: <b>{escape(self.local_time(appointment['start_at']))}</b>\n"
-            f"• مشتری: {escape(full_name)} — {escape(phone)}\n"
-            f"• شماره نوبت: <b>#{appointment['id']}</b>\n"
-            f"• کد پیگیری: <code>{escape(appointment['tracking_code'])}</code>\n"
-            f"• وضعیت: {escape(self.status_label(appointment['status']))}\n"
-            f"• مبلغ: {escape(self.money(appointment.get('amount_at_booking'), appointment.get('currency')))}\n\n"
-            "برای مشاهده نوبت‌ها /my و برای لغو /cancel را بزنید.",
-            self.main_menu(),
+            self.t(
+                chat_id,
+                "booking_success",
+                title=escape(state["service_title"]),
+                time=escape(self.local_time(appointment["start_at"])),
+                customer=escape(full_name),
+                phone=escape(phone),
+                id=appointment["id"],
+                tracking_code=escape(appointment["tracking_code"]),
+                status=escape(self.status_label(appointment["status"], language)),
+                amount=escape(
+                    self.money(
+                        appointment.get("amount_at_booking"),
+                        appointment.get("currency"),
+                    )
+                ),
+            ),
+            self.main_menu(chat_id),
         )
 
     def cancel_appointment(self, chat_id: int, appointment_id: int, message_id: int | None) -> None:
+        language = self.language(chat_id)
         customer_ids = self.chat_customer_ids(chat_id)
         appointment = self.engine.call("GET", f"/v1/appointments/{appointment_id}")
         if appointment.get("customer_id") not in customer_ids:
-            self.telegram.send_message(chat_id, "این نوبت متعلق به این گفتگو نیست.")
+            self.telegram.send_message(chat_id, self.t(chat_id, "cancel_not_owned"))
             return
         if appointment.get("status") not in ("PENDING", "CONFIRMED"):
             self.telegram.send_message(
                 chat_id,
-                f"این نوبت در وضعیت «{self.status_label(appointment.get('status', ''))}» است و قابل لغو نیست.",
+                self.t(
+                    chat_id,
+                    "cancel_not_allowed",
+                    status=escape(
+                        self.status_label(appointment.get("status", ""), language)
+                    ),
+                ),
             )
             return
         updated = self.engine.call(
@@ -958,11 +1467,14 @@ class Bot:
             self.telegram.edit_reply_markup(chat_id, int(message_id))
         self.telegram.send_message(
             chat_id,
-            f"<b>✅ نوبت #{appointment_id} لغو شد.</b>\n"
-            f"وضعیت جدید: {escape(self.status_label(updated['status']))}\n"
-            f"کد پیگیری: <code>{escape(updated['tracking_code'])}</code>\n"
-            f"تاریخچه: /history {appointment_id}",
-            self.main_menu(),
+            self.t(
+                chat_id,
+                "cancel_success",
+                id=appointment_id,
+                status=escape(self.status_label(updated["status"], language)),
+                tracking_code=escape(updated["tracking_code"]),
+            ),
+            self.main_menu(chat_id),
         )
 
     # ------------------------------------------------------------------ polling
@@ -1030,6 +1542,7 @@ def main() -> None:
         tenant_id=tenant_id,
         timezone_name=os.environ.get("TENANT_TIMEZONE", "Asia/Tehran").strip(),
         allowed_user_ids=allowed_user_ids,
+        settings_file=os.environ.get("BOT_SETTINGS_FILE", ""),
     )
 
     log(f"Starting Telegram bot for tenant {tenant_id} as {username}")

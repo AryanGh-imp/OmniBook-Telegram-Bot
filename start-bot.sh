@@ -172,6 +172,11 @@ env_set TELEGRAM_ALLOWED_USER_IDS "$ALLOWED_USER_IDS"
 chmod 600 "$ENV_PATH" 2>/dev/null || true
 printf 'Configuration saved to .env\n'
 
+# Writable directory for the bot's non-sensitive language preferences.
+BOT_DATA_DIR="$SCRIPT_DIR/bot-data"
+mkdir -p "$BOT_DATA_DIR"
+chmod 1777 "$BOT_DATA_DIR" 2>/dev/null || true
+
 # Resolve file-backed secrets directory exactly like Compose (relative to this folder)
 case "$SECRET_SETTING" in
     /*) SECRET_DIR="$SECRET_SETTING" ;;

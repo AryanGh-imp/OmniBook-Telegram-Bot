@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import importlib.util
+import json
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -94,21 +96,21 @@ class BotSecurityTests(unittest.TestCase):
             {"chat": {"id": -1001, "type": "group"}, "text": "/services"}
         )
         self.assertEqual(len(telegram.messages), 1)
-        self.assertIn("خصوصی", telegram.messages[0][1])
+        self.assertIn("private chats", telegram.messages[0][1])
         self.assertEqual(engine.calls, [])
 
     def test_allowlist_blocks_unlisted_user(self) -> None:
         bot, _, telegram = make_bot(allowed_user_ids={111})
         bot.on_message({"chat": {"id": 222, "type": "private"}, "text": "/start"})
         self.assertEqual(len(telegram.messages), 1)
-        self.assertIn("دسترسی", telegram.messages[0][1])
+        self.assertIn("not allowed", telegram.messages[0][1])
 
     def test_rate_limit_blocks_flood(self) -> None:
         bot, _, telegram = make_bot(rate_limit_requests=2, rate_limit_window=60.0)
         for _ in range(3):
             bot.on_message({"chat": {"id": 42, "type": "private"}, "text": "/help"})
         self.assertEqual(len(telegram.messages), 3)
-        self.assertIn("تعداد درخواست‌ها زیاد است", telegram.messages[-1][1])
+        self.assertIn("Too many requests", telegram.messages[-1][1])
 
     def test_customer_isolation_does_not_attach_by_phone(self) -> None:
         bot, engine, _ = make_bot()
@@ -125,9 +127,9 @@ class BotSecurityTests(unittest.TestCase):
     def test_chat_cannot_view_or_cancel_another_customers_appointment(self) -> None:
         bot, engine, telegram = make_bot()
         bot.show_history(42, 10)
-        self.assertIn("قابل نمایش نیست", telegram.messages[-1][1])
+        self.assertIn("cannot be shown", telegram.messages[-1][1])
         bot.cancel_appointment(42, 10, None)
-        self.assertIn("متعلق به این گفتگو نیست", telegram.messages[-1][1])
+        self.assertIn("does not belong to this chat", telegram.messages[-1][1])
         self.assertFalse(
             any(
                 method == "POST" and path.endswith("/status")
@@ -145,7 +147,7 @@ class BotSecurityTests(unittest.TestCase):
             }
         )
         self.assertEqual(telegram.callback_answers[0][0], "cb1")
-        self.assertIn("خصوصی", telegram.callback_answers[0][1])
+        self.assertIn("private chats", telegram.callback_answers[0][1])
         self.assertEqual(engine.calls, [])
 
     def test_expired_booking_state_is_discarded(self) -> None:
@@ -153,6 +155,109 @@ class BotSecurityTests(unittest.TestCase):
         bot_module.CHAT_STATE[7] = {"mode": "awaiting_date", "updated_at": 0.0}
         self.assertIsNone(bot._get_state(7))
         self.assertNotIn(7, bot_module.CHAT_STATE)
+
+    def test_default_language_is_english(self) -> None:
+        bot, _, telegram = make_bot()
+        bot.on_message({"chat": {"id": 42, "type": "private"}, "text": "/help"})
+        self.assertIn("OmniBook bot help", telegram.messages[-1][1])
+        self.assertIn("/settings — Change language", telegram.messages[-1][1])
+        callbacks = {
+            button["callback_data"]
+            for row in telegram.messages[-1][2]["inline_keyboard"]
+            for button in row
+        }
+        self.assertIn("m|settings", callbacks)
+
+    def test_start_asks_language_on_first_use(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            settings = str(Path(directory) / "settings.json")
+            bot, engine, telegram = make_bot(settings_file=settings)
+            bot.on_message({"chat": {"id": 42, "type": "private"}, "text": "/start"})
+            self.assertEqual(engine.calls, [])
+            self.assertIn("Please choose your language", telegram.messages[-1][1])
+            self.assertIn("لطفاً زبان خود را انتخاب کنید", telegram.messages[-1][1])
+            callbacks = [
+                button["callback_data"]
+                for row in telegram.messages[-1][2]["inline_keyboard"]
+                for button in row
+            ]
+            self.assertEqual(callbacks, ["lang|en", "lang|fa"])
+            self.assertIsNone(bot.saved_language(42))
+
+    def test_language_selection_persists_and_changes_in_settings(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            settings = str(Path(directory) / "settings.json")
+            bot, _, telegram = make_bot(settings_file=settings)
+            bot.on_message({"chat": {"id": 42, "type": "private"}, "text": "/start"})
+            bot.on_callback(
+                {
+                    "id": "cb-lang",
+                    "data": "lang|fa",
+                    "message": {
+                        "chat": {"id": 42, "type": "private"},
+                        "message_id": 5,
+                    },
+                }
+            )
+            self.assertEqual(bot.language(42), "fa")
+            self.assertIn("خوش آمدید", telegram.messages[-1][1])
+            self.assertIn((42, 5), telegram.markup_edits)
+            saved = json.loads(Path(settings).read_text(encoding="utf-8"))
+            self.assertEqual(saved["languages"]["42"], "fa")
+
+            reloaded, _, reloaded_telegram = make_bot(settings_file=settings)
+            self.assertEqual(reloaded.language(42), "fa")
+            reloaded.on_message({"chat": {"id": 42, "type": "private"}, "text": "/start"})
+            self.assertIn("خوش آمدید", reloaded_telegram.messages[-1][1])
+            self.assertNotIn("Please choose your language", reloaded_telegram.messages[-1][1])
+
+            reloaded.on_callback(
+                {
+                    "id": "cb-settings",
+                    "data": "m|settings",
+                    "message": {
+                        "chat": {"id": 42, "type": "private"},
+                        "message_id": 6,
+                    },
+                }
+            )
+            self.assertIn("زبان فعلی", reloaded_telegram.messages[-1][1])
+            settings_callbacks = {
+                button["callback_data"]
+                for row in reloaded_telegram.messages[-1][2]["inline_keyboard"]
+                for button in row
+            }
+            self.assertEqual(settings_callbacks, {"lang|en", "lang|fa", "m|menu"})
+
+            reloaded.on_callback(
+                {
+                    "id": "cb-en",
+                    "data": "lang|en",
+                    "message": {
+                        "chat": {"id": 42, "type": "private"},
+                        "message_id": 7,
+                    },
+                }
+            )
+            self.assertEqual(reloaded.language(42), "en")
+            self.assertIn("Welcome to the OmniBook booking bot", reloaded_telegram.messages[-1][1])
+            saved = json.loads(Path(settings).read_text(encoding="utf-8"))
+            self.assertEqual(saved["languages"]["42"], "en")
+
+    def test_settings_command_changes_language_in_memory(self) -> None:
+        bot, _, telegram = make_bot()
+        bot.on_message({"chat": {"id": 42, "type": "private"}, "text": "/settings"})
+        self.assertIn("Current language", telegram.messages[-1][1])
+        bot.on_callback(
+            {
+                "id": "cb-fa",
+                "data": "lang|fa",
+                "message": {"chat": {"id": 42, "type": "private"}, "message_id": 3},
+            }
+        )
+        self.assertEqual(bot.language(42), "fa")
+        bot.on_message({"chat": {"id": 42, "type": "private"}, "text": "/help"})
+        self.assertIn("راهنمای ربات OmniBook", telegram.messages[-1][1])
 
 
 if __name__ == "__main__":

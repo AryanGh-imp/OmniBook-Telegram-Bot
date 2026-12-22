@@ -27,10 +27,12 @@ services:
       OMNIBOOK_BOT_USERNAME: ${OMNIBOOK_BOT_USERNAME:-bot_service}
       OMNIBOOK_BOT_PASSWORD: ${OMNIBOOK_BOT_PASSWORD:?Set OMNIBOOK_BOT_PASSWORD in .env}
       TENANT_TIMEZONE: ${OMNIBOOK_TENANT_TIMEZONE:-Asia/Tehran}
+      BOT_SETTINGS_FILE: /var/lib/omnibook-bot/settings.json
       PYTHONUNBUFFERED: "1"
       PYTHONDONTWRITEBYTECODE: "1"
     volumes:
       - ./bot:/opt/omnibook-bot:ro
+      - ./bot-data:/var/lib/omnibook-bot
     secrets:
       - ca_cert
     networks: [gateway]
