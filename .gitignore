@@ -1,0 +1,56 @@
+# Local credentials and machine configuration (never commit)
+.env
+.env.*
+!.env.example
+!/engine/.env.example
+/secrets/
+/bot-data/
+.local/
+.venv/
+venv/
+.idea/
+.vscode/
+.mise.local.toml
+.DS_Store
+Thumbs.db
+
+# Keys, certificates, tokens and database dumps
+*.pem
+*.key
+*.crt
+*.der
+*.p12
+*.pfx
+*.dump
+*.sql.gz
+*.token
+
+# Python, tooling, caches and build outputs
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.coverage
+.coverage.*
+htmlcov/
+coverage.xml
+test-results*.xml
+junit*.xml
+reports/
+dist/
+build/
+*.log
+
+# Private academic reports and generated validation artifacts
+/Project Reports/
+/temp docs/
+/dependency-audit.json
+/dependency-lock.json
+/schema-parity.json
+/pip-audit.json
+
+# Local Docker / editor scratch files
+docker-compose.override.yml
+*.local

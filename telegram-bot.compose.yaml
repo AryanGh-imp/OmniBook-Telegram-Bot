@@ -1,0 +1,74 @@
+networks:
+  gateway:
+    ipam:
+      config: !override
+        - subnet: 10.213.251.0/24
+
+services:
+  api:
+    environment:
+      FORWARDED_ALLOW_IPS: 10.213.251.10
+
+  proxy:
+    networks:
+      gateway:
+        ipv4_address: 10.213.251.10
+
+  bot:
+    image: ${OMNIBOOK_IMAGE:-omnibook-engine:local}
+    command: ["python", "/opt/omnibook-bot/bot.py"]
+    environment:
+      TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:?Set TELEGRAM_BOT_TOKEN in .env}
+      TELEGRAM_ALLOWED_USER_IDS: ${TELEGRAM_ALLOWED_USER_IDS:-}
+      ENGINE_URL: http://api:8000
+      ENGINE_HOST_HEADER: localhost
+      ENGINE_CA_CERT: /run/secrets/ca_cert
+      OMNIBOOK_BOT_TENANT_ID: ${OMNIBOOK_BOT_TENANT_ID:-1}
+      OMNIBOOK_BOT_USERNAME: ${OMNIBOOK_BOT_USERNAME:-bot_service}
+      OMNIBOOK_BOT_PASSWORD: ${OMNIBOOK_BOT_PASSWORD:?Set OMNIBOOK_BOT_PASSWORD in .env}
+      TENANT_TIMEZONE: ${OMNIBOOK_TENANT_TIMEZONE:-Asia/Tehran}
+      PYTHONUNBUFFERED: "1"
+      PYTHONDONTWRITEBYTECODE: "1"
+    volumes:
+      - ./bot:/opt/omnibook-bot:ro
+    secrets:
+      - ca_cert
+    networks: [gateway]
+    depends_on:
+      api: {condition: service_healthy}
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    mem_limit: 256m
+    restart: unless-stopped
+
+  seed:
+    image: ${OMNIBOOK_IMAGE:-omnibook-engine:local}
+    command: ["python", "/opt/omnibook-bot/seed_demo.py"]
+    environment:
+      ENGINE_URL: http://api:8000
+      ENGINE_HOST_HEADER: localhost
+      OMNIBOOK_MIGRATION_URL_FILE: /run/secrets/migration_url
+      OMNIBOOK_TENANT_NAME: ${OMNIBOOK_TENANT_NAME:-OmniBook Demo}
+      OMNIBOOK_TENANT_TIMEZONE: ${OMNIBOOK_TENANT_TIMEZONE:-Asia/Tehran}
+      OMNIBOOK_TENANT_INDUSTRY: ${OMNIBOOK_TENANT_INDUSTRY:-general}
+      OMNIBOOK_BOT_ADMIN_USERNAME: ${OMNIBOOK_BOT_ADMIN_USERNAME:-first_admin}
+      OMNIBOOK_BOT_ADMIN_PASSWORD: ${OMNIBOOK_BOT_ADMIN_PASSWORD:?Set OMNIBOOK_BOT_ADMIN_PASSWORD in .env}
+      OMNIBOOK_BOT_USERNAME: ${OMNIBOOK_BOT_USERNAME:-bot_service}
+      OMNIBOOK_BOT_PASSWORD: ${OMNIBOOK_BOT_PASSWORD:?Set OMNIBOOK_BOT_PASSWORD in .env}
+      PYTHONUNBUFFERED: "1"
+      PYTHONDONTWRITEBYTECODE: "1"
+    volumes:
+      - ./bot:/opt/omnibook-bot:ro
+    secrets:
+      - migration_url
+      - ca_cert
+    networks: [database, gateway]
+    depends_on:
+      api: {condition: service_healthy}
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    restart: "no"

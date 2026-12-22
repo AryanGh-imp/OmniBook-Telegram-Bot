@@ -1,0 +1,145 @@
+# Demo stack: OmniBook Engine (engine/) + Telegram bot (bot/).
+# Based on engine/compose.yaml; only build contexts and bind-mount paths are adjusted for the demo layout.
+services:
+  db:
+    image: public.ecr.aws/docker/library/postgres:17-bookworm@sha256:40865bc877a289da75963d97d72b59633f639fc5af7a4e856bfa3714cae5b536
+    environment:
+      POSTGRES_DB: omnibook
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD_FILE: /run/secrets/db_password
+      POSTGRES_INITDB_ARGS: --auth-host=scram-sha-256 --auth-local=peer
+    entrypoint: [bash, /opt/omnibook/start-postgres.sh]
+    volumes:
+      - database:/var/lib/postgresql/data
+      - ./engine/deploy/postgres/start.sh:/opt/omnibook/start-postgres.sh:ro
+      - ./engine/deploy/postgres/pg_hba.conf:/etc/postgresql/pg_hba.conf:ro
+      - ./engine/scripts/bootstrap_roles.sql:/docker-entrypoint-initdb.d/10-bootstrap.sql:ro
+      - ./engine/deploy/postgres/logins.sql:/docker-entrypoint-initdb.d/20-logins.sql:ro
+    tmpfs:
+      - /var/lib/postgresql/tls:mode=0700
+    secrets: [db_password, runtime_password, migration_password, db_cert, db_key]
+    healthcheck:
+      test: [CMD-SHELL, pg_isready -U postgres -d omnibook]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    networks: [database]
+    restart: unless-stopped
+    shm_size: 128mb
+
+  migrate:
+    build:
+      context: ./engine
+      dockerfile: Dockerfile
+    image: ${OMNIBOOK_IMAGE:-omnibook-engine:local}
+    command: [omnibook, migrate]
+    environment:
+      OMNIBOOK_MIGRATION_URL_FILE: /run/secrets/migration_url
+    secrets: [migration_url, ca_cert]
+    depends_on:
+      db: {condition: service_healthy}
+    networks: [database]
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    restart: "no"
+
+  api:
+    build:
+      context: ./engine
+      dockerfile: Dockerfile
+    image: ${OMNIBOOK_IMAGE:-omnibook-engine:local}
+    environment:
+      FORWARDED_ALLOW_IPS: 10.213.250.10
+      OMNIBOOK_SECRETS_DIR: /run/secrets
+      OMNIBOOK_JWT_PRIVATE_KEY_FILE: /run/secrets/jwt_private
+      OMNIBOOK_JWT_PUBLIC_KEY_FILES: '{"active":"/run/secrets/jwt_public"}'
+      OMNIBOOK_JWT_ACTIVE_KID: active
+      OMNIBOOK_JWT_ISSUER: ${OMNIBOOK_JWT_ISSUER:?Set the access token issuer}
+      OMNIBOOK_JWT_AUDIENCE: ${OMNIBOOK_JWT_AUDIENCE:?Set the access token audience}
+      OMNIBOOK_ALLOWED_HOSTS: ${OMNIBOOK_ALLOWED_HOSTS:?Set an explicit JSON host allowlist}
+      OMNIBOOK_CORS_ORIGINS: ${OMNIBOOK_CORS_ORIGINS:-[]}
+      OMNIBOOK_ENABLE_DOCS: ${OMNIBOOK_ENABLE_DOCS:-0}
+      OMNIBOOK_ACCESS_TOKEN_SECONDS: ${OMNIBOOK_ACCESS_TOKEN_SECONDS:-600}
+      OMNIBOOK_SESSION_SECONDS: ${OMNIBOOK_SESSION_SECONDS:-604800}
+      OMNIBOOK_INVITATION_SECONDS: ${OMNIBOOK_INVITATION_SECONDS:-86400}
+    secrets:
+      - source: runtime_url
+        target: omnibook_database_url
+      - jwt_private
+      - jwt_public
+      - ca_cert
+    depends_on:
+      migrate: {condition: service_completed_successfully}
+    networks: [database, gateway]
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    pids_limit: 128
+    mem_limit: 512m
+    cpus: 2
+    healthcheck:
+      test: [CMD, python, -c, "import urllib.request; urllib.request.urlopen(urllib.request.Request('http://127.0.0.1:8000/health/ready', headers={'Host':__import__('json').loads(__import__('os').environ['OMNIBOOK_ALLOWED_HOSTS'])[0]}),timeout=3).close()"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+    restart: unless-stopped
+
+  proxy:
+    image: public.ecr.aws/docker/library/nginx:stable-alpine@sha256:583b7f2fce1cdb8da5ad5c39ebd3c33b98b87d493190e548bdee1fa8c619c311
+    user: "101:101"
+    entrypoint: [nginx]
+    command: [-g, "daemon off;"]
+    ports:
+      - ${OMNIBOOK_BIND_ADDRESS:-127.0.0.1}:${OMNIBOOK_HTTPS_PORT:-8443}:8443
+    volumes:
+      - ./engine/deploy/nginx/nginx.conf:/etc/nginx/nginx.conf:ro
+    secrets: [proxy_cert, proxy_key]
+    depends_on:
+      api: {condition: service_healthy}
+    networks:
+      gateway:
+        ipv4_address: 10.213.250.10
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    pids_limit: 64
+    mem_limit: 128m
+    restart: unless-stopped
+
+volumes:
+  database:
+networks:
+  database:
+    internal: true
+  gateway:
+    ipam:
+      config:
+        - subnet: 10.213.250.0/24
+secrets:
+  db_password:
+    file: ${OMNIBOOK_SECRET_FILES:?Set the directory containing external secret files}/db_password
+  runtime_password:
+    file: ${OMNIBOOK_SECRET_FILES}/runtime_password
+  migration_password:
+    file: ${OMNIBOOK_SECRET_FILES}/migration_password
+  runtime_url:
+    file: ${OMNIBOOK_SECRET_FILES}/runtime_url
+  migration_url:
+    file: ${OMNIBOOK_SECRET_FILES}/migration_url
+  jwt_private:
+    file: ${OMNIBOOK_SECRET_FILES}/jwt_private
+  jwt_public:
+    file: ${OMNIBOOK_SECRET_FILES}/jwt_public
+  ca_cert:
+    file: ${OMNIBOOK_SECRET_FILES}/ca_cert
+  db_cert:
+    file: ${OMNIBOOK_SECRET_FILES}/db_cert
+  db_key:
+    file: ${OMNIBOOK_SECRET_FILES}/db_key
+  proxy_cert:
+    file: ${OMNIBOOK_SECRET_FILES}/proxy_cert
+  proxy_key:
+    file: ${OMNIBOOK_SECRET_FILES}/proxy_key

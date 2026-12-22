@@ -1,0 +1,5 @@
+CREATE FUNCTION omnibook.field_registry() RETURNS jsonb LANGUAGE sql IMMUTABLE AS $$ SELECT '{"CUSTOMER": ["first_name", "last_name", "national_id", "birth_date", "contact_phone", "address", "membership_id", "form_schema_id"], "PROVIDER": ["first_name", "last_name", "national_id", "birth_date", "job_title", "calendar_color", "contact_phone", "membership_id", "form_schema_id"], "SERVICE": ["category_id", "description"], "APPOINTMENT": ["form_schema_id"]}'::jsonb $$;
+CREATE FUNCTION omnibook.module_keys() RETURNS text[] LANGUAGE sql IMMUTABLE AS $$ SELECT ARRAY['categories','providers','forms','customer_addresses','customer_phones','provider_phones','customer_login','provider_login']::text[] $$;
+CREATE FUNCTION omnibook.field_module(scope text,k text) RETURNS text LANGUAGE sql IMMUTABLE AS $$
+ SELECT CASE k WHEN 'category_id' THEN 'categories' WHEN 'form_schema_id' THEN 'forms' WHEN 'address' THEN 'customer_addresses' WHEN 'contact_phone' THEN CASE scope WHEN 'PROVIDER' THEN 'provider_phones' ELSE 'customer_phones' END WHEN 'membership_id' THEN CASE scope WHEN 'PROVIDER' THEN 'provider_login' ELSE 'customer_login' END END
+$$;

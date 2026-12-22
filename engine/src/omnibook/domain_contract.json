@@ -1,0 +1,45 @@
+{
+  "transitions": {
+    "PENDING": [
+      "CONFIRMED",
+      "CANCELLED_BY_CUSTOMER",
+      "CANCELLED_BY_PROVIDER"
+    ],
+    "CONFIRMED": [
+      "COMPLETED",
+      "NO_SHOW",
+      "CANCELLED_BY_CUSTOMER",
+      "CANCELLED_BY_PROVIDER"
+    ]
+  },
+  "field_registry": {
+    "CUSTOMER": [
+      "first_name",
+      "last_name",
+      "national_id",
+      "birth_date",
+      "contact_phone",
+      "address",
+      "membership_id",
+      "form_schema_id"
+    ],
+    "PROVIDER": [
+      "first_name",
+      "last_name",
+      "national_id",
+      "birth_date",
+      "job_title",
+      "calendar_color",
+      "contact_phone",
+      "membership_id",
+      "form_schema_id"
+    ],
+    "SERVICE": [
+      "category_id",
+      "description"
+    ],
+    "APPOINTMENT": [
+      "form_schema_id"
+    ]
+  }
+}

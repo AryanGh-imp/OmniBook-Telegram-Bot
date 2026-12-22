@@ -1,0 +1,7 @@
+[tools]
+python = "3.12.16"
+uv = "0.13.4"
+
+[env]
+UV_PYTHON_DOWNLOADS = "never"
+_.python.venv = { path = ".venv", create = false }

@@ -1,0 +1,16 @@
+# Runtime dependencies; pyproject.toml is the package metadata source.
+SQLAlchemy>=2.0.44,<2.1
+psycopg[binary]>=3.2.12,<4
+alembic>=1.17.2,<2
+Mako>=1.3.12,<2
+argon2-cffi>=25.1,<26
+jsonschema>=4.25.1,<5
+referencing>=0.37,<1
+regex>=2025.11.3,<2027
+tzdata>=2025.2
+fastapi>=0.162.5,<0.163
+pydantic>=2.14.3,<3
+pydantic-settings>=2.16.2,<3
+PyJWT[crypto]>=2.15.1,<3
+cryptography>=50.0.2,<51
+uvicorn>=0.54,<0.55

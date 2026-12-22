@@ -1,0 +1,37 @@
+name: Feature request
+description: Propose a bounded improvement to OmniBook Engine.
+title: "[Feature]: "
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        OmniBook Engine owns backend rules, data, authentication and the HTTP contract.
+        UI features belong to the separate OmniBook repository.
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem
+      description: What user or operator problem should this solve?
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed behavior
+      description: Describe the API, domain or deployment change and its boundaries.
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives considered
+  - type: checkboxes
+    id: impact
+    attributes:
+      label: Impact
+      options:
+        - label: This changes the public HTTP contract.
+        - label: This requires a database migration.
+        - label: This changes authentication, authorization or tenant isolation.
+        - label: This needs documentation updates.
