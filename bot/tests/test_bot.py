@@ -5,6 +5,7 @@ from __future__ import annotations
 import importlib.util
 import json
 import tempfile
+import time
 import unittest
 from pathlib import Path
 
@@ -152,7 +153,10 @@ class BotSecurityTests(unittest.TestCase):
 
     def test_expired_booking_state_is_discarded(self) -> None:
         bot, _, _ = make_bot()
-        bot_module.CHAT_STATE[7] = {"mode": "awaiting_date", "updated_at": 0.0}
+        bot_module.CHAT_STATE[7] = {
+            "mode": "awaiting_date",
+            "updated_at": time.monotonic() - bot_module.CHAT_STATE_TTL_SECONDS - 1.0,
+        }
         self.assertIsNone(bot._get_state(7))
         self.assertNotIn(7, bot_module.CHAT_STATE)
 

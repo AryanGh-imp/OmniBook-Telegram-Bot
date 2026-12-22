@@ -44,8 +44,12 @@ jobs:
         env:
           OMNIBOOK_CI_ADMIN_URL: postgresql+psycopg://postgres@127.0.0.1:5432/omnibook_test_ci
       - run: uv build --out-dir dist
+      # Python 3.12 and 3.13 use different stdlib phrases for 413/422; compare the OpenAPI
+      # document on one interpreter so the committed file stays canonical.
       - run: uv run --frozen python scripts/export_openapi.py --output /tmp/openapi.json
+        if: matrix.python == '3.12'
       - run: diff docs/openapi.json /tmp/openapi.json
+        if: matrix.python == '3.12'
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: always()
         with:
